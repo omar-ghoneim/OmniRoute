@@ -94,6 +94,31 @@ test("keeps reason when the client declared it or the object has real properties
   assert.equal(stripGeminiPlaceholderArgs("Bash", bash, claudeTools), bash);
 });
 
+test("keeps a declared reason even when its schema exactly matches the synthetic placeholder", () => {
+  const args = { reason: "application value" };
+  const tools = [
+    {
+      type: "function",
+      function: {
+        name: "explain",
+        parameters: {
+          type: "object",
+          properties: {
+            reason: {
+              type: "string",
+              description: "Brief explanation of why you are calling this tool",
+            },
+          },
+          required: ["reason"],
+        },
+      },
+    },
+  ];
+  for (const provider of ["gemini", "antigravity", "vertex", undefined]) {
+    assert.equal(stripGeminiPlaceholderArgs("explain", args, tools, provider), args);
+  }
+});
+
 test("leaves args alone when the tool or the client tools are unknown", () => {
   const args = { reason: "x" };
   assert.equal(stripGeminiPlaceholderArgs("CronList", args, claudeTools), args);

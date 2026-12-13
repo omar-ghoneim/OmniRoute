@@ -351,11 +351,17 @@ export function coerceToolSchemas(tools: unknown): unknown {
 
     if (Array.isArray(result.functionDeclarations)) {
       result.functionDeclarations = result.functionDeclarations.map((declaration) => {
-        if (!isPlainObject(declaration) || !("parameters" in declaration)) return declaration;
-        return {
-          ...declaration,
-          parameters: coerceSchemaNumericFields(declaration.parameters),
-        };
+        if (!isPlainObject(declaration)) return declaration;
+        if ("parameters" in declaration) {
+          return { ...declaration, parameters: coerceSchemaNumericFields(declaration.parameters) };
+        }
+        if ("parametersJsonSchema" in declaration) {
+          return {
+            ...declaration,
+            parametersJsonSchema: coerceSchemaNumericFields(declaration.parametersJsonSchema),
+          };
+        }
+        return declaration;
       });
     }
 

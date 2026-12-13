@@ -1,6 +1,9 @@
 import { createHash } from "crypto";
 
 import { cleanJSONSchemaForAntigravity } from "./geminiHelper.ts";
+import { geminiFunctionParameters } from "./geminiFunctionParameters.ts";
+import { prepareGeminiJsonSchema } from "./geminiJsonSchema.ts";
+import type { GeminiToolSchemaMode } from "./geminiSchemaMode.ts";
 import { createSchemaBudget } from "./schemaBudget.ts";
 import type { SchemaBudget } from "./schemaBudget.ts";
 import { logger } from "../../utils/logger.ts";
@@ -10,7 +13,8 @@ const toolsLog = logger("GEMINI_TOOLS");
 type GeminiFunctionDeclaration = {
   name: string;
   description: string;
-  parameters: unknown;
+  parameters?: unknown;
+  parametersJsonSchema?: unknown;
 };
 
 type GeminiTool = {
@@ -20,6 +24,8 @@ type GeminiTool = {
 
 type GeminiToolSanitizationOptions = {
   stripNamespace?: boolean;
+  /** Defaults to the existing Antigravity/Vertex Schema-proto compatibility path. */
+  schemaMode?: GeminiToolSchemaMode;
   toolNameMap?: Map<string, string> | null;
   /** Request-wide `$ref` expansion budget; one is created per call when absent. */
   schemaBudget?: SchemaBudget;
@@ -259,6 +265,14 @@ export function buildGeminiTools(
   const seenToolNames = new Set<string>();
   let googleSearchTool: GeminiTool | null = null;
   const schemaOptions = { budget: options.schemaBudget ?? createSchemaBudget(), location: "tools" };
+  const parametersFor = (
+    raw: unknown
+  ): Pick<GeminiFunctionDeclaration, "parameters" | "parametersJsonSchema"> => {
+    const schema = toGeminiParametersSchema(raw);
+    return options.schemaMode === "json-schema"
+      ? { parametersJsonSchema: prepareGeminiJsonSchema(schema, schemaOptions.budget) }
+      : { parameters: cleanJSONSchemaForAntigravity(schema, schemaOptions) };
+  };
 
   for (const rawTool of tools) {
     if (!isRecord(rawTool)) {
@@ -283,10 +297,7 @@ export function buildGeminiTools(
         functionDeclarations.push({
           name: sanitizedName,
           description: typeof fn.description === "string" ? fn.description : "",
-          parameters: cleanJSONSchemaForAntigravity(
-            toGeminiParametersSchema(fn.parameters),
-            schemaOptions
-          ),
+          ...parametersFor(geminiFunctionParameters(fn)),
         });
       }
       continue;
@@ -299,10 +310,7 @@ export function buildGeminiTools(
         functionDeclarations.push({
           name: sanitizedName,
           description: typeof rawTool.description === "string" ? rawTool.description : "",
-          parameters: cleanJSONSchemaForAntigravity(
-            toGeminiParametersSchema(rawTool.input_schema),
-            schemaOptions
-          ),
+          ...parametersFor(rawTool.input_schema),
         });
       }
       continue;
@@ -320,10 +328,7 @@ export function buildGeminiTools(
         functionDeclarations.push({
           name: sanitizedName,
           description: typeof fn.description === "string" ? fn.description : "",
-          parameters: cleanJSONSchemaForAntigravity(
-            toGeminiParametersSchema(fn.parameters),
-            schemaOptions
-          ),
+          ...parametersFor(geminiFunctionParameters(fn)),
         });
       }
     }

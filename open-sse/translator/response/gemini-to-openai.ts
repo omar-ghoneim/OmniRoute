@@ -33,6 +33,7 @@ type GeminiToOpenAIState = {
   toolNameMap?: Map<string, string>;
   /** The CLIENT request's tools[], used to drop the synthetic `reason` argument. */
   clientTools?: unknown;
+  provider?: unknown;
   textualToolCallBuffer?: string;
   textualReasoningTagBuffer?: string;
   activeTextualReasoningTag?: string;
@@ -275,7 +276,8 @@ function emitFunctionCallPart(
   const fcArgs = stripGeminiPlaceholderArgs(
     fcName,
     normalizeToolCallArgs(part.functionCall.args || {}),
-    state.clientTools
+    state.clientTools,
+    state.provider
   );
   // Some providers re-send a growing snapshot of the same function call on
   // later chunks (id stays stable, args carry the full history so far).

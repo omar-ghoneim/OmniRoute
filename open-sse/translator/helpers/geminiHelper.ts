@@ -678,6 +678,11 @@ function inlineLocalSchemaRefs(
   );
 }
 
+/** Check local reference expansion limits without changing the JSON Schema sent on the wire. */
+export function validateGeminiSchemaRefBudget(schema: unknown, budget: SchemaBudget): void {
+  inlineLocalSchemaRefs(schema, schema, new Set<string>(), createSchemaMeter(budget, "tools"));
+}
+
 // Helper: Remove unsupported keywords recursively from object/array
 function removeUnsupportedKeywords(obj: unknown, keywords: Set<string>): void {
   if (!obj || typeof obj !== "object") return;
@@ -1057,6 +1062,8 @@ export function cleanJSONSchemaForAntigravity(
     budget?: SchemaBudget;
     /** Internal field label used in schema errors (never caller-supplied text). */
     location?: string;
+    /** Internal provenance for response cleanup; never serialized into the schema. */
+    placeholderObjects?: WeakSet<object>;
   } = {}
 ): unknown {
   if (!schema || typeof schema !== "object") return schema;
@@ -1183,6 +1190,7 @@ export function cleanJSONSchemaForAntigravity(
       if (!record.properties || Object.keys(toRecord(record.properties)).length === 0) {
         record.properties = { [GEMINI_PLACEHOLDER_KEY]: { ...GEMINI_PLACEHOLDER_SCHEMA } };
         record.required = [GEMINI_PLACEHOLDER_KEY];
+        options.placeholderObjects?.add(record);
       }
     }
 

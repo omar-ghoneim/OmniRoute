@@ -8,17 +8,16 @@
 // this removes the argument again, only at the object positions where the cleaner
 // added it for that tool's CLIENT schema. A `reason` the client declared is kept.
 
-import {
-  cleanJSONSchemaForAntigravity,
-  GEMINI_PLACEHOLDER_KEY,
-  GEMINI_PLACEHOLDER_SCHEMA,
-} from "./geminiHelper.ts";
+import { cleanJSONSchemaForAntigravity, GEMINI_PLACEHOLDER_KEY } from "./geminiHelper.ts";
+import { geminiFunctionParameters } from "./geminiFunctionParameters.ts";
 import { toGeminiParametersSchema } from "./geminiToolsSanitizer.ts";
+import { usesGeminiJsonSchema } from "./geminiSchemaMode.ts";
 
 type JsonRecord = Record<string, unknown>;
 
 /** Client parameter schema → the schema actually sent upstream (null when it cannot be built). */
-const sentSchemaCache = new WeakMap<object, unknown>();
+type SentParameters = { schema: unknown; placeholders: WeakSet<object> };
+const sentSchemaCache = new WeakMap<object, SentParameters>();
 
 function isRecord(value: unknown): value is JsonRecord {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -41,6 +40,12 @@ function findClientTool(clientTools: unknown, name: string): JsonRecord | null {
   let caseInsensitive: JsonRecord | null = null;
   for (const tool of clientTools) {
     if (!isRecord(tool)) continue;
+    if (Array.isArray(tool.functionDeclarations)) {
+      const found = findClientTool(tool.functionDeclarations, name);
+      if (found && declaredName(found) === name) return found;
+      if (found && !caseInsensitive) caseInsensitive = found;
+      continue;
+    }
     const declared = declaredName(tool);
     if (declared === name) return tool;
     if (!caseInsensitive && declared && declared.toLowerCase() === lower) caseInsensitive = tool;
@@ -49,39 +54,40 @@ function findClientTool(clientTools: unknown, name: string): JsonRecord | null {
 }
 
 /** Same root coercion + cleaning as buildGeminiTools(), cached per client schema object. */
-function sentParametersSchema(tool: JsonRecord): unknown {
+function sentParametersSchema(tool: JsonRecord): SentParameters {
   const fn = isRecord(tool.function) ? tool.function : null;
-  const raw = fn ? fn.parameters : (tool.parameters ?? tool.input_schema);
+  const raw = fn
+    ? geminiFunctionParameters(fn)
+    : (geminiFunctionParameters(tool) ?? tool.input_schema);
   const cacheKey = isRecord(raw) ? raw : tool;
-  if (sentSchemaCache.has(cacheKey)) return sentSchemaCache.get(cacheKey);
+  const cached = sentSchemaCache.get(cacheKey);
+  if (cached) return cached;
+  const placeholders = new WeakSet<object>();
   let sent: unknown = null;
   try {
-    sent = cleanJSONSchemaForAntigravity(toGeminiParametersSchema(raw), { location: "tools" });
+    sent = cleanJSONSchemaForAntigravity(toGeminiParametersSchema(raw), {
+      location: "tools",
+      placeholderObjects: placeholders,
+    });
   } catch {
     // The request already cleaned this schema; if it cannot be rebuilt here, leave args as-is.
     sent = null;
   }
-  sentSchemaCache.set(cacheKey, sent);
-  return sent;
-}
-
-function isPlaceholderProperties(properties: JsonRecord): boolean {
-  const keys = Object.keys(properties);
-  if (keys.length !== 1 || keys[0] !== GEMINI_PLACEHOLDER_KEY) return false;
-  const placeholder = properties[GEMINI_PLACEHOLDER_KEY];
-  return (
-    isRecord(placeholder) &&
-    placeholder.type === GEMINI_PLACEHOLDER_SCHEMA.type &&
-    placeholder.description === GEMINI_PLACEHOLDER_SCHEMA.description
-  );
+  const result = { schema: sent, placeholders };
+  sentSchemaCache.set(cacheKey, result);
+  return result;
 }
 
 /** Array arm of stripAt(): each item against `items`; a copy only when an item changed. */
-function stripArrayItems(itemsSchema: unknown, value: unknown[]): unknown[] {
+function stripArrayItems(
+  itemsSchema: unknown,
+  value: unknown[],
+  placeholders: WeakSet<object>
+): unknown[] {
   if (!isRecord(itemsSchema)) return value;
   let changed = false;
   const next = value.map((item) => {
-    const stripped = stripAt(itemsSchema, item);
+    const stripped = stripAt(itemsSchema, item, placeholders);
     if (stripped !== item) changed = true;
     return stripped;
   });
@@ -89,20 +95,20 @@ function stripArrayItems(itemsSchema: unknown, value: unknown[]): unknown[] {
 }
 
 /** Walk `value` alongside the sent schema; returns a copy only where something was removed. */
-function stripAt(schema: unknown, value: unknown): unknown {
+function stripAt(schema: unknown, value: unknown, placeholders: WeakSet<object>): unknown {
   if (!isRecord(schema)) return value;
-  if (Array.isArray(value)) return stripArrayItems(schema.items, value);
+  if (Array.isArray(value)) return stripArrayItems(schema.items, value, placeholders);
   if (!isRecord(value) || !isRecord(schema.properties)) return value;
 
   const properties = schema.properties;
   let out = value;
-  if (isPlaceholderProperties(properties) && hasOwn(value, GEMINI_PLACEHOLDER_KEY)) {
+  if (placeholders.has(schema) && hasOwn(value, GEMINI_PLACEHOLDER_KEY)) {
     out = { ...value };
     delete out[GEMINI_PLACEHOLDER_KEY];
   }
   for (const [key, child] of Object.entries(out)) {
     if (!hasOwn(properties, key)) continue;
-    const stripped = stripAt(properties[key], child);
+    const stripped = stripAt(properties[key], child, placeholders);
     if (stripped === child) continue;
     if (out === value) out = { ...value };
     out[key] = stripped;
@@ -118,10 +124,14 @@ function stripAt(schema: unknown, value: unknown): unknown {
 export function stripGeminiPlaceholderArgs(
   toolName: string,
   args: unknown,
-  clientTools: unknown
+  clientTools: unknown,
+  provider?: unknown
 ): unknown {
+  // Native JSON Schema requests never inject a placeholder. An open object's reason is data.
+  if (usesGeminiJsonSchema(provider)) return args;
   if (!isRecord(args)) return args;
   const tool = findClientTool(clientTools, toolName);
   if (!tool) return args;
-  return stripAt(sentParametersSchema(tool), args);
+  const sent = sentParametersSchema(tool);
+  return stripAt(sent.schema, args, sent.placeholders);
 }

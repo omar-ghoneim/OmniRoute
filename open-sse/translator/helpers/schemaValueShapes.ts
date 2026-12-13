@@ -33,6 +33,8 @@ export interface SchemaValueShapeOptions {
   coerceContainsCounts?: boolean;
   /** Drop the `uniqueItems` keyword that the Codex validator rejects. Default: false. */
   stripUniqueItems?: boolean;
+  /** JSON Schema wire formats can retain draft-07 positional items. Default: false. */
+  preserveTupleItems?: boolean;
 }
 
 type ShapeOptions = Required<SchemaValueShapeOptions>;
@@ -160,6 +162,7 @@ function coerceProperties(value: unknown, options: ShapeOptions): unknown {
 
 function coerceItems(value: unknown, options: ShapeOptions): unknown {
   if (!Array.isArray(value)) return coerceSchemaPosition(value, options, false);
+  if (options.preserveTupleItems) return coerceSchemaList(value, options);
   // Tuple validation: neither Gemini nor Codex can express positional items.
   const variants = value
     .map((entry) => (typeof entry === "string" ? schemaFromTypeName(entry, options) : entry))
@@ -224,5 +227,6 @@ export function coerceSchemaValueShapes(
     keepUnknownTypeNames: options.keepUnknownTypeNames ?? false,
     coerceContainsCounts: options.coerceContainsCounts ?? false,
     stripUniqueItems: options.stripUniqueItems ?? false,
+    preserveTupleItems: options.preserveTupleItems ?? false,
   });
 }

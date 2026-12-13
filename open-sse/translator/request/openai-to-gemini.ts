@@ -34,6 +34,8 @@ import {
 } from "../helpers/geminiHelper.ts";
 import { buildGeminiTools, sanitizeGeminiToolName } from "../helpers/geminiToolsSanitizer.ts";
 import { createSchemaBudget } from "../helpers/schemaBudget.ts";
+import { usesGeminiJsonSchema } from "../helpers/geminiSchemaMode.ts";
+import type { GeminiToolSchemaMode } from "../helpers/geminiSchemaMode.ts";
 import {
   isAntigravityEffortTierSelectionEnabled,
   resolveAntigravityModelId,
@@ -92,7 +94,8 @@ const GEMINI_BUILTIN_TOOL_NAMES = new Set<string>([
 type GeminiFunctionDeclaration = {
   name: string;
   description: string;
-  parameters: unknown;
+  parameters?: unknown;
+  parametersJsonSchema?: unknown;
 };
 
 type GeminiFunctionCallingConfig = {
@@ -244,6 +247,7 @@ function extractExplicitThinkingLevel(body: Record<string, unknown>, model: stri
 }
 
 type GeminiBaseOptions = {
+  schemaMode?: GeminiToolSchemaMode;
   // Antigravity/Cloud Code only (#16567): keep a function-declared google_search
   // callable instead of promoting it to native grounding when other callable
   // functions are declared. Plain Gemini (AI Studio / Gemini CLI) keeps the
@@ -828,6 +832,7 @@ function openaiToGeminiBase(
     ...toolNameOptions,
     toolNameMap,
     schemaBudget,
+    schemaMode: baseOptions.schemaMode,
   });
 
   // Support for Google Search grounding if requested via 'google_search' tool
@@ -941,11 +946,17 @@ export function openaiToGeminiRequest(
     credentials && typeof credentials["_signatureNamespace"] === "string"
       ? credentials["_signatureNamespace"]
       : null;
-  return openaiToGeminiBase(model, body, stream, {
-    signatureNamespace,
-    signaturelessToolCallMode: options.signaturelessToolCallMode,
-    stripFunctionCallId: isVertexGeminiProvider(credentials?._provider),
-  });
+  return openaiToGeminiBase(
+    model,
+    body,
+    stream,
+    {
+      signatureNamespace,
+      signaturelessToolCallMode: options.signaturelessToolCallMode,
+      stripFunctionCallId: isVertexGeminiProvider(credentials?._provider),
+    },
+    { schemaMode: usesGeminiJsonSchema(credentials?._provider) ? "json-schema" : "legacy" }
+  );
 }
 
 // OpenAI -> Cloud Code Gemini payload used by Antigravity.
