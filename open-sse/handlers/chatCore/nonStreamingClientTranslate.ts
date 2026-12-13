@@ -208,7 +208,7 @@ export function translateNonStreamingClientResponse(
         responseToolSchemas,
         requestedThinking,
         (input.clientRequestBody as Record<string, unknown> | null | undefined)?.tools ?? null,
-        { signatureNamespace: input.signatureNamespace ?? null }
+        { signatureNamespace: input.signatureNamespace ?? null, provider }
       )
     : responseBody;
   const responseForMemoryExtraction = translatedResponse;
@@ -231,7 +231,7 @@ export function translateNonStreamingClientResponse(
             responseToolSchemas,
             undefined,
             undefined,
-            { signatureNamespace: input.signatureNamespace ?? null }
+            { signatureNamespace: input.signatureNamespace ?? null, provider }
           )
         : responseBody;
     const firstChoice = cacheResponse?.choices?.[0];

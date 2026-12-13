@@ -83,7 +83,8 @@ function normalizeToolCallArgs(args: unknown): unknown {
 function stripPlaceholderArgsFromChatCompletion(
   body: unknown,
   toolNameMap: Map<string, string> | null | undefined,
-  clientTools: unknown
+  clientTools: unknown,
+  provider?: unknown
 ): void {
   const choices = toRecord(body).choices;
   if (!Array.isArray(choices)) return;
@@ -97,7 +98,8 @@ function stripPlaceholderArgsFromChatCompletion(
       const stripped = stripGeminiPlaceholderArgs(
         caseInsensitiveToolNameLookup(name, toolNameMap) ?? name,
         args,
-        clientTools
+        clientTools,
+        provider
       );
       if (stripped !== args) fn.arguments = JSON.stringify(stripped);
     }
@@ -183,6 +185,7 @@ function findBestMessageText(output: unknown[]): {
 /** Connection+family scoped namespace so stored Gemini signatures match the request-side lookup (#17912). */
 export interface TranslateNonStreamingOptions {
   signatureNamespace?: string | null;
+  provider?: string | null;
 }
 
 /**
@@ -563,7 +566,8 @@ export function translateNonStreamingResponse(
                           stripGeminiPlaceholderArgs(
                             restoredName,
                             normalizeToolCallArgs(fn.args || {}),
-                            clientTools
+                            clientTools,
+                            options?.provider
                           )
                         ),
                       },
@@ -645,7 +649,12 @@ export function translateNonStreamingResponse(
 
       intermediateOpenAI = result;
     } else {
-      stripPlaceholderArgsFromChatCompletion(intermediateOpenAI, toolNameMap, clientTools);
+      stripPlaceholderArgsFromChatCompletion(
+        intermediateOpenAI,
+        toolNameMap,
+        clientTools,
+        options?.provider
+      );
     }
   }
 

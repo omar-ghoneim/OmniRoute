@@ -17,6 +17,7 @@ import {
 } from "../helpers/claudeServerWebSearch.ts";
 import { readClaudeOutputSchema } from "../helpers/claudeOutputFormat.ts";
 import { createSchemaBudget } from "../helpers/schemaBudget.ts";
+import { usesGeminiJsonSchema } from "../helpers/geminiSchemaMode.ts";
 import {
   buildGeminiThoughtSignatureKey,
   resolveGeminiThoughtSignature,
@@ -516,6 +517,7 @@ export function claudeToGeminiRequest(model, body, stream, credentials = null) {
   const geminiTools = buildGeminiTools(geminiToolsInput, {
     toolNameMap,
     schemaBudget,
+    schemaMode: usesGeminiJsonSchema(provider) ? "json-schema" : "legacy",
   });
   if (geminiTools) {
     result.tools = geminiTools;
